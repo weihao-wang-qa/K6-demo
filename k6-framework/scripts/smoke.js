@@ -7,7 +7,6 @@ export const options = smokeOptions;
 
 export default function () {
     const response = getUser();
-    console.log(`GET /login status=${response.status} error=${response.error || ''} body=${response.body?.slice(0, 300)}`);
 
     checkStatus(response, 200);
 
