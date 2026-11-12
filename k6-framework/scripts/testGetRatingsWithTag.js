@@ -16,7 +16,7 @@ export const options = {
             timeUnit:'1s',
             duration:'1m',
             preAllocatedVUs: 2,
-            maxVUs:3
+            maxVUs:5
         }
      },
      thresholds:{
@@ -36,7 +36,13 @@ export const options = {
         'business_success{business:Rating}': ['rate>0.99'],
         'business_success{business:login}': ['rate>0.99'],
         dropped_iterations: ['count==0'],
+     },
+     cloud:{
+        distribution: {
+            hongKong: { loadZone: 'amazon:cn:hong kong', percent: 100 }
+        },
      }
+
 };
 
 
