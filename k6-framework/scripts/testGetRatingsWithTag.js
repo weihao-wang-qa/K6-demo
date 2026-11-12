@@ -1,9 +1,11 @@
 import { check , group } from 'k6';
 import  { GetRating }  from '../services/GetRating.js';
 import { users } from '../data/loginData.js';
-import { checkStatus } from '../utils/checks.js';
-import { tryParseJson } from '../utils/checks.js';
+import { checkStatus,tryParseJson } from '../utils/checks.js';
+import { recordTps , recordBusinessSuccess } from '../utils/common.js';
 import { Login } from '../services/auth.js';
+import { createHtmlSummary } from '../utils/report.js';
+
 
 
 export const options = {
@@ -21,10 +23,19 @@ export const options = {
         http_req_duration:['p(95)<800'],
         http_req_failed:['rate<0.01'],
         http_req_waiting:['p(95)<800'],
+        'http_req_failed{group:::login}': ['rate<0.01'],
+        'http_req_failed{group:::Rating}': ['rate<0.01'],
         'http_req_duration{interface:get_rating}': ['p(95)<800'],
         'http_req_duration{group:::Rating}': ['p(95)<800'],
+        'group_duration{group:::Rating}': ['p(95)<800'],
         'http_req_duration{interface:Login}': ['p(95)<800'],
         'http_req_duration{group:::login}': ['p(95)<800'],
+        'group_duration{group:::login}': ['p(95)<800'],
+        'business_tps{transaction:login}': ['rate>1.9'],
+        'business_tps{transaction:get_rating}': ['rate>1.9'],
+        'business_success{business:Rating}': ['rate>0.99'],
+        'business_success{business:login}': ['rate>0.99'],
+        dropped_iterations: ['count==0'],
      }
 };
 
@@ -33,19 +44,22 @@ export default function (tokens) {
     const userInfo = users[(__VU - 1) % users.length];
     let token;
     group("login",function(){
-         const response1 = Login(userInfo.uid, userInfo.password);
-        checkStatus(response1, 200);
-        if (response1.status !== 200) {
-                throw new Error(`Login failed for ${userInfo.uid}: status ${response1.status}`);
-            }
-
+        const response1 = Login(userInfo.uid, userInfo.password);
+        const statusOk = checkStatus(response1, 200);
         const body = tryParseJson(response1);
 
-        if (!body?.token) {
-                throw new Error(`Login response for ${userInfo.uid} did not contain a token`);
-            }
+        token = body?.token;
+        const tokenOk = typeof token === 'string' && token.trim().length > 0;
+        const loginSuccess = statusOk && tokenOk;
+        recordBusinessSuccess('login', loginSuccess, {
+            module: 'login',
+        });
 
-        token = body.token;
+        if (!loginSuccess) {
+            throw new Error(`Login failed for ${userInfo.uid}`);
+        }
+
+        recordTps(response1,'login', { module: 'login' });
 
     })
    
@@ -59,13 +73,29 @@ export default function (tokens) {
         
         const response2 = GetRating(token,{tags});
 
-        checkStatus(response2, 200);
-        const json = tryParseJson(response2)
-        check(response2,{
+        const ratingStatusOk = checkStatus(response2, 200);
+
+        const json = tryParseJson(response2);
+        const ratingsPresent = check(response2,{
             "ratings is present": () =>  Array.isArray(json?.ratings)
-        })
+        });
+
+        if ( ratingStatusOk && ratingsPresent) {
+            recordTps(response2, 'get_rating', { module: 'rating' });
+            };
+
+        recordBusinessSuccess('Rating', ratingStatusOk && ratingsPresent, {
+            module: 'rating',
+        });
             
         }) 
     
+}
+
+export function handleSummary(data) {
+    return createHtmlSummary(data, {
+        reportName: 'testGetRatingsWithTag',
+        title: '登录与评分业务 - k6 性能测试报告',
+    });
 }
 
