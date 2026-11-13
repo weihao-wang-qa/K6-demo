@@ -1,4 +1,6 @@
 ﻿import http from 'k6/http';
+import grpc from 'k6/net/grpc';
+import ws from 'k6/ws';
 import { BASE_URL } from '../config/env.js';
 
 export function get(path,token,params = {}) {
@@ -78,4 +80,74 @@ export function batchRequest(requests, token) {
     });
 
     return http.batch(batchRequests);
+}
+
+/**
+ * 创建并加载 gRPC client。请在 init context（脚本顶层）调用；proto 的加载不能在
+ * default function / VU 函数中进行。
+ *
+ * @example
+ * const ratingClient = createGrpcClient('./proto/rating.proto', ['../proto']);
+ *
+ * export default function () {
+ *   ratingClient.connect(__ENV.GRPC_HOST, { plaintext: true });
+ *   const response = grpcRequest(ratingClient, 'rating.RatingService/GetRating', { id: 1 });
+ *   ratingClient.close();
+ * }
+ */
+export function createGrpcClient(protoFiles, importPaths = []) {
+    const client = new grpc.Client();
+    const files = Array.isArray(protoFiles) ? protoFiles : [protoFiles];
+    client.load(importPaths, ...files);
+    return client;
+}
+
+/**
+ * 调用一个 gRPC unary RPC。连接由调用方控制，便于一个 VU 复用同一条 gRPC 连接。
+ * token 会作为 cookie metadata 发送；也可以用 params.metadata 覆盖或扩展 metadata。
+ */
+export function grpcRequest(client, method, payload, token, params = {}) {
+    const metadata = {
+        ...(token ? { cookie: `qp_user_token=${token}` } : {}),
+        ...params.metadata,
+    };
+
+    return client.invoke(method, payload, {
+        ...params,
+        metadata,
+    });
+}
+
+function buildWebSocketUrl(path) {
+    const wsBaseUrl = BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '');
+    return `${wsBaseUrl}/${path.replace(/^\/+/, '')}`;
+}
+
+/**
+ * 建立 WebSocket 连接并注册常用事件。k6 的 ws.connect 是同步且会持续到 socket 关闭，
+ * 因此通常应在 onOpen 中 send，在收到预期消息后由 onMessage 调用 socket.close()。
+ *
+ * @example
+ * webSocketRequest('/ws/chat', token, {
+ *   onOpen: (socket) => socket.send(JSON.stringify({ type: 'subscribe' })),
+ *   onMessage: (message, socket) => socket.close(),
+ * });
+ */
+export function webSocketRequest(path, token, handlers = {}, params = {}) {
+    const options = {
+        ...params,
+        headers: {
+            ...(token ? { cookie: `qp_user_token=${token}` } : {}),
+            ...params.headers,
+        },
+    };
+
+    return ws.connect(buildWebSocketUrl(path), options, (socket) => {
+        socket.on('open', () => handlers.onOpen?.(socket));
+        socket.on('message', (message) => handlers.onMessage?.(message, socket));
+        socket.on('error', (error) => handlers.onError?.(error, socket));
+        socket.on('close', () => handlers.onClose?.(socket));
+        socket.on('ping', () => handlers.onPing?.(socket));
+        socket.on('pong', () => handlers.onPong?.(socket));
+    });
 }
