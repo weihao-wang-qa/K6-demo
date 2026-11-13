@@ -1,8 +1,11 @@
-﻿export const smokeOptions = {
-    vus: 2,
-    duration: '3s',
-    thresholds: {
-        http_req_failed: ['rate<0.01'],
-        http_req_duration: ['p(95)<500'],
-    },
-};
+﻿export function createOptions({ scenarios, thresholds = {}, cloud } = {}) {
+    if (!scenarios) {
+        throw new Error('createOptions requires scenarios');
+    }
+
+    return {
+        scenarios,
+        thresholds,
+        ...(cloud ? { cloud } : {}),
+    };
+}

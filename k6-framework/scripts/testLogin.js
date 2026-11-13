@@ -20,7 +20,7 @@ ramping-arrival-rate	逐渐提高迭代启动速率	逐步增加系统流量
 
 export const options = {
      scenarios:{
-        splike:{
+        basic:{
             executor:'ramping-arrival-rate',
             startRate:1,
             timeUnit:'1s',
