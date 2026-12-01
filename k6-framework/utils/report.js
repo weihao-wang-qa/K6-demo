@@ -1,94 +1,103 @@
 function escapeHtml(value) {
-    return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function formatNumber(value, digits = 2) {
-    return typeof value === 'number' && Number.isFinite(value)
-        ? value.toFixed(digits)
-        : '-';
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(digits)
+    : "-";
 }
 
 function formatDuration(milliseconds) {
-    if (typeof milliseconds !== 'number' || !Number.isFinite(milliseconds)) return '-';
-    if (milliseconds < 1) return `${(milliseconds * 1000).toFixed(2)} μs`;
-    if (milliseconds < 1000) return `${milliseconds.toFixed(2)} ms`;
-    return `${(milliseconds / 1000).toFixed(2)} s`;
+  if (typeof milliseconds !== "number" || !Number.isFinite(milliseconds))
+    return "-";
+  if (milliseconds < 1) return `${(milliseconds * 1000).toFixed(2)} μs`;
+  if (milliseconds < 1000) return `${milliseconds.toFixed(2)} ms`;
+  return `${(milliseconds / 1000).toFixed(2)} s`;
 }
 
 function metricValue(metric) {
-    const values = metric.values || {};
+  const values = metric.values || {};
 
-    if (metric.type === 'trend') {
-        return `avg ${formatDuration(values.avg)} · p95 ${formatDuration(values['p(95)'])}`;
-    }
-    if (metric.type === 'rate') {
-        return `${formatNumber((values.rate || 0) * 100)}%`;
-    }
-    if (metric.type === 'counter') {
-        return `${formatNumber(values.count, 0)} · ${formatNumber(values.rate, 2)}/s`;
-    }
-    return formatNumber(values.value);
+  if (metric.type === "trend") {
+    return `avg ${formatDuration(values.avg)} · p95 ${formatDuration(values["p(95)"])}`;
+  }
+  if (metric.type === "rate") {
+    return `${formatNumber((values.rate || 0) * 100)}%`;
+  }
+  if (metric.type === "counter") {
+    return `${formatNumber(values.count, 0)} · ${formatNumber(values.rate, 2)}/s`;
+  }
+  return formatNumber(values.value);
 }
 
 function collectThresholds(metrics) {
-    const rows = [];
+  const rows = [];
 
-    Object.entries(metrics).forEach(([metricName, metric]) => {
-        Object.entries(metric.thresholds || {}).forEach(([rule, result]) => {
-            rows.push({
-                metricName,
-                rule,
-                ok: result.ok === true,
-                value: metricValue(metric),
-            });
-        });
+  Object.entries(metrics).forEach(([metricName, metric]) => {
+    Object.entries(metric.thresholds || {}).forEach(([rule, result]) => {
+      rows.push({
+        metricName,
+        rule,
+        ok: result.ok === true,
+        value: metricValue(metric),
+      });
     });
+  });
 
-    return rows;
+  return rows;
 }
 
 function buildConsoleSummary(thresholds) {
-    const failed = thresholds.filter((item) => !item.ok);
-    const lines = [
-        '\n=== k6 报告已生成（HTML + JSON） ===',
-        `阈值：${thresholds.length - failed.length}/${thresholds.length} 通过`,
-    ];
+  const failed = thresholds.filter((item) => !item.ok);
+  const lines = [
+    "\n=== k6 报告已生成（HTML + JSON） ===",
+    `阈值：${thresholds.length - failed.length}/${thresholds.length} 通过`,
+  ];
 
-    if (failed.length > 0) {
-        lines.push('失败项：');
-        failed.forEach((item) => lines.push(`- ${item.metricName}: ${item.rule}（${item.value}）`));
-    }
+  if (failed.length > 0) {
+    lines.push("失败项：");
+    failed.forEach((item) =>
+      lines.push(`- ${item.metricName}: ${item.rule}（${item.value}）`),
+    );
+  }
 
-    return `${lines.join('\n')}\n`;
+  return `${lines.join("\n")}\n`;
 }
 
 function buildHtml(data, title) {
-    const metrics = data.metrics || {};
-    const thresholds = collectThresholds(metrics);
-    const failedCount = thresholds.filter((item) => !item.ok).length;
-    const metricRows = Object.entries(metrics)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([name, metric]) => `
+  const metrics = data.metrics || {};
+  const thresholds = collectThresholds(metrics);
+  const failedCount = thresholds.filter((item) => !item.ok).length;
+  const metricRows = Object.entries(metrics)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(
+      ([name, metric]) => `
             <tr>
                 <td><code>${escapeHtml(name)}</code></td>
-                <td>${escapeHtml(metric.type || '-')}</td>
+                <td>${escapeHtml(metric.type || "-")}</td>
                 <td>${escapeHtml(metricValue(metric))}</td>
-            </tr>`)
-        .join('');
-    const thresholdRows = thresholds.map((item) => `
+            </tr>`,
+    )
+    .join("");
+  const thresholdRows = thresholds
+    .map(
+      (item) => `
         <tr>
-            <td><span class="status ${item.ok ? 'pass' : 'fail'}">${item.ok ? '通过' : '失败'}</span></td>
+            <td><span class="status ${item.ok ? "pass" : "fail"}">${item.ok ? "通过" : "失败"}</span></td>
             <td><code>${escapeHtml(item.metricName)}</code></td>
             <td><code>${escapeHtml(item.rule)}</code></td>
             <td>${escapeHtml(item.value)}</td>
-        </tr>`).join('');
+        </tr>`,
+    )
+    .join("");
 
-    return `<!doctype html>
+  return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -130,14 +139,14 @@ function buildHtml(data, title) {
  * 在测试脚本中导出 handleSummary() 并调用此函数即可。
  */
 export function createHtmlSummary(data, options = {}) {
-    const reportName = options.reportName || 'k6-summary';
-    const title = options.title || `k6 性能测试报告 - ${reportName}`;
-    const metrics = data.metrics || {};
-    const thresholds = collectThresholds(metrics);
+  const reportName = options.reportName || "k6-summary";
+  const title = options.title || `k6 性能测试报告 - ${reportName}`;
+  const metrics = data.metrics || {};
+  const thresholds = collectThresholds(metrics);
 
-    return {
-        stdout: buildConsoleSummary(thresholds),
-        [`reports/${reportName}.html`]: buildHtml(data, title),
-        [`reports/${reportName}.json`]: JSON.stringify(data, null, 2),
-    };
+  return {
+    stdout: buildConsoleSummary(thresholds),
+    [`k6-framework/reports/${reportName}.html`]: buildHtml(data, title),
+    [`k6-framework/reports/${reportName}.json`]: JSON.stringify(data, null, 2),
+  };
 }
